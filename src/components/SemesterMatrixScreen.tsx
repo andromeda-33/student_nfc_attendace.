@@ -1,28 +1,29 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Download, Filter, Plus, X } from 'lucide-react';
 import {
-  buildUniversityCrestSvg,
-  getUniversityById,
-} from '../data/kenyanUniversities';
-import {
+  AttendanceRecord,
   AttendanceSession,
   getColumnName,
   getTotalSessionsCount,
 } from '../types/tapattend';
 import { computeSemesterMatrix } from '../utils/storage';
+import { DownloadSheetModal } from './DownloadSheetModal';
+import { SchoolLogoBadge } from './SchoolLogoBadge';
 
 interface SemesterMatrixScreenProps {
   session: AttendanceSession;
+  allSessionRecords: AttendanceRecord[];
   onBack: () => void;
-  onExportCsv: () => void;
   onAddSessionColumn: (colName: string) => void;
+  onNotify?: (msg: string) => void;
 }
 
 export const SemesterMatrixScreen: React.FC<SemesterMatrixScreenProps> = ({
   session,
+  allSessionRecords,
   onBack,
-  onExportCsv,
   onAddSessionColumn,
+  onNotify,
 }) => {
   const courses =
     session.allowedCourses.length > 0
@@ -31,6 +32,7 @@ export const SemesterMatrixScreen: React.FC<SemesterMatrixScreenProps> = ({
   const [selectedCourse, setSelectedCourse] = useState(courses[0]);
   const [showOnlyDeficit, setShowOnlyDeficit] = useState(false);
   const [showAddColDialog, setShowAddColDialog] = useState(false);
+  const [showDownloadDialog, setShowDownloadDialog] = useState(false);
   const [newColName, setNewColName] = useState('');
 
   const matrix = computeSemesterMatrix(session, selectedCourse);
@@ -39,9 +41,6 @@ export const SemesterMatrixScreen: React.FC<SemesterMatrixScreenProps> = ({
   const displayedRows = showOnlyDeficit
     ? matrix.filter((r) => r.attendancePercentage < 75)
     : matrix;
-
-  const uni = getUniversityById(session.universityId);
-  const uniCrestSvg = buildUniversityCrestSvg(uni, 34);
 
   const handleAddCol = (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,7 +52,7 @@ export const SemesterMatrixScreen: React.FC<SemesterMatrixScreenProps> = ({
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] pb-16">
-      <header className="sticky top-0 z-20 bg-white border-b border-slate-200">
+      <header className="sticky top-0 z-20 bg-white border-b border-slate-200 print:hidden">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -62,10 +61,13 @@ export const SemesterMatrixScreen: React.FC<SemesterMatrixScreenProps> = ({
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
-            <div
-              className="shrink-0 hidden sm:block"
-              dangerouslySetInnerHTML={{ __html: uniCrestSvg }}
-            />
+            <div className="hidden sm:block shrink-0">
+              <SchoolLogoBadge
+                universityId={session.universityId}
+                universityName={session.universityName}
+                size={34}
+              />
+            </div>
             <div className="min-w-0">
               <h1 className="text-base sm:text-lg font-bold truncate">
                 {session.courseCode} — {selectedCourse}
@@ -85,17 +87,17 @@ export const SemesterMatrixScreen: React.FC<SemesterMatrixScreenProps> = ({
               <span className="hidden sm:inline">Add Column</span>
             </button>
             <button
-              onClick={onExportCsv}
+              onClick={() => setShowDownloadDialog(true)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs sm:text-sm font-semibold cursor-pointer"
             >
               <Download className="w-4 h-4" />
-              <span>Export {courses.length > 1 ? `${courses.length} CSVs` : 'CSV'}</span>
+              <span>Download Sheet</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 space-y-4">
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 space-y-4 print:hidden">
         {courses.length > 1 && (
           <div className="bg-white rounded-2xl border border-slate-200 p-2 flex flex-wrap gap-1.5">
             {courses.map((course) => (
@@ -287,6 +289,15 @@ export const SemesterMatrixScreen: React.FC<SemesterMatrixScreenProps> = ({
             </div>
           </form>
         </div>
+      )}
+      {showDownloadDialog && (
+        <DownloadSheetModal
+          session={session}
+          allRecords={allSessionRecords}
+          courseFilter={selectedCourse}
+          onDismiss={() => setShowDownloadDialog(false)}
+          onNotify={onNotify}
+        />
       )}
     </div>
   );

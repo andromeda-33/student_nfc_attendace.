@@ -1,12 +1,16 @@
 package com.tapattend.nfc
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.nfc.NfcAdapter
 import android.nfc.Tag
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,6 +25,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.tapattend.nfc.data.*
 import com.tapattend.nfc.nfc.NfcHelper
@@ -51,9 +56,19 @@ class MainActivity : ComponentActivity() {
     private var showCardInspector by mutableStateOf(false)
     private var inspectedCardData by mutableStateOf<ParsedCardData?>(null)
     private var showExportFormatDialog by mutableStateOf(false)
+    private var exportCourseFilter by mutableStateOf<String?>(null)
+    private var savedDownloadsInfo by mutableStateOf<SavedDownloadsDialogState?>(null)
     private var refreshTrigger by mutableIntStateOf(0)
     @Volatile
     private var isReadingNfc = false
+    private var pendingDownloadAction: (() -> Unit)? = null
+
+    private val storagePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        pendingDownloadAction?.invoke()
+        pendingDownloadAction = null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -129,21 +144,24 @@ class MainActivity : ComponentActivity() {
 
                         AppScreen.LIVE_SCAN -> {
                             activeSession?.let { session ->
-                                val sessionRecords = records.filter {
-                                    it.sessionId == session.id &&
-                                        (!session.isMultiSession() || it.weekNumber == activeWeek)
+                                val allSessionRecords = records.filter { it.sessionId == session.id }
+                                val weekRecords = allSessionRecords.filter {
+                                    !session.isMultiSession() || it.weekNumber == activeWeek
                                 }
 
                                 LiveScanScreen(
                                     session = session,
-                                    records = sessionRecords,
+                                    records = weekRecords,
                                     students = students,
                                     customCourses = customCourses,
                                     selectedWeek = activeWeek,
                                     onWeekChanged = { activeWeek = it },
                                     onBack = { currentScreen = AppScreen.HOME },
                                     onOpenMatrix = { currentScreen = AppScreen.SEMESTER_MATRIX },
-                                    onExport = { showExportFormatDialog = true },
+                                    onExport = {
+                                        exportCourseFilter = null
+                                        showExportFormatDialog = true
+                                    },
                                     lastScannedResult = lastScanResult,
                                     onManualCheckIn = { student ->
                                         val weekNum = if (session.isMultiSession()) activeWeek else null
@@ -185,14 +203,16 @@ class MainActivity : ComponentActivity() {
                                 )
 
                                 if (showExportFormatDialog) {
-                                    val sheetCount = SheetExporter.getCourseGroups(session, sessionRecords).size
+                                    val sheetCount = SheetExporter.getCourseGroups(session, allSessionRecords).size
                                     ExportFormatChooserDialog(
                                         sheetCount = sheetCount,
                                         universityName = session.universityName,
+                                        isMultiSession = session.isMultiSession(),
+                                        totalColumns = session.getTotalSessionsCount(),
                                         onDismiss = { showExportFormatDialog = false },
                                         onSelectFormat = { format ->
                                             showExportFormatDialog = false
-                                            handleExportFormat(session, sessionRecords, format)
+                                            handleExportFormat(session, allSessionRecords, format, exportCourseFilter)
                                         }
                                     )
                                 }
@@ -201,6 +221,7 @@ class MainActivity : ComponentActivity() {
 
                         AppScreen.SEMESTER_MATRIX -> {
                             activeSession?.let { session ->
+                                val allSessionRecords = records.filter { it.sessionId == session.id }
                                 var selectedMatrixCourse by remember(session.id) {
                                     mutableStateOf(session.allowedCourses.firstOrNull())
                                 }
@@ -215,13 +236,8 @@ class MainActivity : ComponentActivity() {
                                     totalWeeks = session.getTotalSessionsCount(),
                                     onBack = { currentScreen = AppScreen.LIVE_SCAN },
                                     onExportCsv = {
-                                        val file = SheetExporter.exportSemesterMatrixCsv(
-                                            this@MainActivity,
-                                            session,
-                                            matrix,
-                                            selectedMatrixCourse
-                                        )
-                                        SheetExporter.shareFile(this@MainActivity, file)
+                                        exportCourseFilter = selectedMatrixCourse
+                                        showExportFormatDialog = true
                                     },
                                     onAddSessionColumn = { colName ->
                                         storage.addSessionColumn(session.id, colName)
@@ -229,6 +245,20 @@ class MainActivity : ComponentActivity() {
                                         refreshTrigger++
                                     }
                                 )
+
+                                if (showExportFormatDialog) {
+                                    ExportFormatChooserDialog(
+                                        sheetCount = 1,
+                                        universityName = session.universityName,
+                                        isMultiSession = session.isMultiSession(),
+                                        totalColumns = session.getTotalSessionsCount(),
+                                        onDismiss = { showExportFormatDialog = false },
+                                        onSelectFormat = { format ->
+                                            showExportFormatDialog = false
+                                            handleExportFormat(session, allSessionRecords, format, selectedMatrixCourse)
+                                        }
+                                    )
+                                }
                             }
                         }
 
@@ -267,6 +297,17 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     }
+
+                    savedDownloadsInfo?.let { info ->
+                        SavedDownloadsDialog(
+                            state = info,
+                            onShareCopy = {
+                                savedDownloadsInfo = null
+                                SheetExporter.shareFiles(this@MainActivity, info.files, info.mimeType)
+                            },
+                            onDismiss = { savedDownloadsInfo = null }
+                        )
+                    }
                 }
             }
         }
@@ -275,15 +316,47 @@ class MainActivity : ComponentActivity() {
     private fun handleExportFormat(
         session: AttendanceSession,
         records: List<AttendanceRecord>,
-        format: ExportFormat
+        format: ExportFormat,
+        courseFilter: String? = null
     ) {
-        val files = when (format) {
-            ExportFormat.EXCEL -> SheetExporter.exportMultiCourseExcel(this, session, records)
-            ExportFormat.PDF -> listOf(SheetExporter.exportPdf(this, session, records))
-            ExportFormat.WORD -> SheetExporter.exportMultiCourseWord(this, session, records)
-            ExportFormat.CSV -> SheetExporter.exportMultiCourseCsv(this, session, records)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingDownloadAction = { executeDownload(session, records, format, courseFilter) }
+            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            return
         }
-        SheetExporter.shareFiles(this, files, format.mimeType)
+        executeDownload(session, records, format, courseFilter)
+    }
+
+    private fun executeDownload(
+        session: AttendanceSession,
+        records: List<AttendanceRecord>,
+        format: ExportFormat,
+        courseFilter: String? = null
+    ) {
+        lifecycleScope.launch {
+            val savedResults = withContext(Dispatchers.IO) {
+                val files = when (format) {
+                    ExportFormat.EXCEL -> SheetExporter.exportMultiCourseExcel(this@MainActivity, session, records, courseFilter)
+                    ExportFormat.PDF -> listOf(SheetExporter.exportPdf(this@MainActivity, session, records, courseFilter))
+                    ExportFormat.WORD -> SheetExporter.exportMultiCourseWord(this@MainActivity, session, records, courseFilter)
+                    ExportFormat.CSV -> SheetExporter.exportMultiCourseCsv(this@MainActivity, session, records, courseFilter)
+                }
+                SheetExporter.saveFilesToDownloads(this@MainActivity, files, format.mimeType)
+            }
+            savedDownloadsInfo = SavedDownloadsDialogState(
+                format = format,
+                results = savedResults,
+                files = savedResults.map { it.cacheFile },
+                mimeType = format.mimeType
+            )
+            Toast.makeText(
+                this@MainActivity,
+                "Saved ${savedResults.size} file(s) to Downloads/TapAttend",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     override fun onResume() {
@@ -442,26 +515,108 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+data class SavedDownloadsDialogState(
+    val format: ExportFormat,
+    val results: List<SavedDownloadResult>,
+    val files: List<java.io.File>,
+    val mimeType: String
+)
+
+@Composable
+fun SavedDownloadsDialog(
+    state: SavedDownloadsDialogState,
+    onShareCopy: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                Icons.Default.DownloadDone,
+                contentDescription = null,
+                tint = Color(0xFF059669),
+                modifier = Modifier.size(32.dp)
+            )
+        },
+        title = {
+            Text(
+                "Saved to Device Storage",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "${state.results.size} ${state.format.displayName} file${if (state.results.size > 1) "s" else ""} downloaded to:",
+                    fontSize = 12.sp,
+                    color = Color(0xFF475569)
+                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFFECFDF5),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "Downloads/TapAttend/",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = Color(0xFF065F46),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+                state.results.forEach { res ->
+                    Text(
+                        "• ${res.displayName}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFF0F172A)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) {
+                Text("Done")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onShareCopy) {
+                Text("Share Copy")
+            }
+        }
+    )
+}
+
 @Composable
 fun ExportFormatChooserDialog(
     sheetCount: Int,
     universityName: String,
+    isMultiSession: Boolean = false,
+    totalColumns: Int = 1,
     onDismiss: () -> Unit,
     onSelectFormat: (ExportFormat) -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Export Attendance Sheet(s)", fontWeight = FontWeight.Bold) },
+        title = { Text("Download Attendance Sheet(s)", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Generates $sheetCount separate sheet${if (sheetCount > 1) "s" else ""} (1 per course) with $universityName crest logo:",
+                    if (isMultiSession) {
+                        "Downloads $sheetCount consolidated sheet${if (sheetCount > 1) "s" else ""} to Downloads/TapAttend with all $totalColumns weeks in columns (Present / Absent) and $universityName logo."
+                    } else {
+                        "Downloads $sheetCount sheet${if (sheetCount > 1) "s" else ""} directly to Downloads/TapAttend with $universityName logo."
+                    },
                     fontSize = 12.sp
                 )
 
                 ExportOptionItem(
                     title = "PDF Document (.pdf)",
-                    subtitle = "$sheetCount A4 sheet${if (sheetCount > 1) "s" else ""} with university crest & signature lines",
+                    subtitle = if (isMultiSession) {
+                        "Landscape A4 matrix with all $totalColumns weeks & school logo"
+                    } else {
+                        "$sheetCount A4 sheet${if (sheetCount > 1) "s" else ""} with university logo"
+                    },
                     icon = Icons.Default.Print,
                     color = Color(0xFFDC2626),
                     onClick = { onSelectFormat(ExportFormat.PDF) }
@@ -469,7 +624,7 @@ fun ExportFormatChooserDialog(
 
                 ExportOptionItem(
                     title = "Excel Spreadsheet (.xls)",
-                    subtitle = "$sheetCount formatted file${if (sheetCount > 1) "s" else ""} (1 per course)",
+                    subtitle = "$sheetCount formatted workbook${if (sheetCount > 1) "s" else ""} saved to Downloads",
                     icon = Icons.Default.DateRange,
                     color = Color(0xFF107C41),
                     onClick = { onSelectFormat(ExportFormat.EXCEL) }
@@ -477,7 +632,7 @@ fun ExportFormatChooserDialog(
 
                 ExportOptionItem(
                     title = "Microsoft Word (.doc)",
-                    subtitle = "$sheetCount editable doc${if (sheetCount > 1) "s" else ""} with crest & approvals",
+                    subtitle = "$sheetCount editable doc${if (sheetCount > 1) "s" else ""} with school logo",
                     icon = Icons.Default.Description,
                     color = Color(0xFF185ABD),
                     onClick = { onSelectFormat(ExportFormat.WORD) }
@@ -485,7 +640,7 @@ fun ExportFormatChooserDialog(
 
                 ExportOptionItem(
                     title = "Standard CSV (.csv)",
-                    subtitle = "$sheetCount comma-separated file${if (sheetCount > 1) "s" else ""}",
+                    subtitle = "$sheetCount comma-separated sheet${if (sheetCount > 1) "s" else ""} saved to Downloads",
                     icon = Icons.Default.List,
                     color = Color(0xFF0284C7),
                     onClick = { onSelectFormat(ExportFormat.CSV) }

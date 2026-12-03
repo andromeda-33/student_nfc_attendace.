@@ -1,7 +1,9 @@
 package com.tapattend.nfc.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,9 +20,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -28,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import com.tapattend.nfc.data.AttendanceRecord
 import com.tapattend.nfc.data.AttendanceSession
 import com.tapattend.nfc.data.KenyanUniversities
+import com.tapattend.nfc.data.SchoolLogoStore
 import com.tapattend.nfc.data.SessionType
 import kotlin.math.cos
 import kotlin.math.sin
@@ -191,8 +197,36 @@ fun HomeScreen(
 @Composable
 fun UniversityCrestBadge(
     universityId: String,
-    size: Dp = 36.dp
+    size: Dp = 36.dp,
+    universityName: String = ""
 ) {
+    val context = LocalContext.current
+    val logoRev = SchoolLogoStore.logoRevision
+    val customBitmap = remember(universityId, universityName, logoRev) {
+        SchoolLogoStore.getLogoBitmap(context, universityId, universityName)
+    }
+
+    if (customBitmap != null && !customBitmap.isRecycled) {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.White)
+                .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                bitmap = customBitmap.asImageBitmap(),
+                contentDescription = universityName.ifBlank { "School Logo" },
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(2.dp)
+            )
+        }
+        return
+    }
+
     val uni = remember(universityId) { KenyanUniversities.getById(universityId) }
     val primary = Color(uni.primaryColorHex)
     val accent = Color(uni.accentColorHex)
@@ -370,7 +404,11 @@ fun SessionItemCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    UniversityCrestBadge(universityId = session.universityId, size = 28.dp)
+                    UniversityCrestBadge(
+                        universityId = session.universityId,
+                        size = 28.dp,
+                        universityName = session.universityName
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
                     Surface(
                         shape = RoundedCornerShape(6.dp),

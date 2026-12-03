@@ -569,22 +569,55 @@ class AttendanceStorage(context: Context) {
     }
 
     /**
-     * Computes multi-session/semester attendance matrix filtered by course (1 sheet per course)
+     * Computes multi-session/semester attendance matrix filtered by course (1 sheet per course).
+     * Merges enrolled roster students matching the course plus any students present in records.
      */
     fun computeSemesterMatrix(
         session: AttendanceSession,
         filterCourse: String? = null
     ): List<StudentMatrixRow> {
-        val allStudents = getStudents().filter { s ->
-            when {
+        val records = getRecordsForSession(session.id)
+        val mergedByReg = linkedMapOf<String, Student>()
+
+        fun courseAllowed(courseName: String): Boolean {
+            return when {
                 !filterCourse.isNullOrBlank() ->
-                    CourseMatcher.isCourseMatch(filterCourse, s.courseName)
+                    CourseMatcher.isCourseMatch(filterCourse, courseName)
                 session.allowedCourses.isNotEmpty() ->
-                    session.allowedCourses.any { CourseMatcher.isCourseMatch(it, s.courseName) }
+                    session.allowedCourses.any { CourseMatcher.isCourseMatch(it, courseName) }
                 else -> true
             }
         }
-        val records = getRecordsForSession(session.id)
+
+        getStudents()
+            .filter { courseAllowed(it.courseName) }
+            .forEach { s ->
+                val regKey = s.regNumber.trim().uppercase()
+                if (regKey.isNotBlank()) {
+                    mergedByReg.putIfAbsent(regKey, s)
+                }
+            }
+
+        records
+            .filter { courseAllowed(it.studentCourse) }
+            .forEach { r ->
+                val regKey = r.regNumber.trim().uppercase()
+                if (regKey.isNotBlank() && !mergedByReg.containsKey(regKey)) {
+                    mergedByReg[regKey] = Student(
+                        id = "rec-${r.id}",
+                        cardUid = normalizeUid(r.studentCardUid),
+                        regNumber = regKey,
+                        fullName = r.studentName,
+                        universityId = session.universityId,
+                        universityName = session.universityName,
+                        department = r.studentDepartment.ifBlank { session.department },
+                        courseCode = session.courseCode,
+                        courseName = r.studentCourse.ifBlank { filterCourse ?: session.allowedCourses.firstOrNull() ?: "General Programme" }
+                    )
+                }
+            }
+
+        val allStudents = mergedByReg.values.sortedBy { it.regNumber.uppercase() }
         val totalSessions = session.getTotalSessionsCount()
 
         val sessionsWithAttendance = records.mapNotNull { it.weekNumber }.toSet()

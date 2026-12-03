@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
   CheckSquare,
   FileUp,
   History,
+  ImagePlus,
   Minus,
   Plus,
   PlusCircle,
@@ -13,7 +14,6 @@ import {
 } from 'lucide-react';
 import {
   ALL_KENYAN_DEPARTMENTS,
-  buildUniversityCrestSvg,
   DEFAULT_UNIVERSITY_ID,
   getUniversityById,
   KENYAN_UNIVERSITIES,
@@ -23,7 +23,14 @@ import {
   CustomCourse,
   SessionType,
 } from '../types/tapattend';
+import {
+  hasCustomSchoolLogo,
+  removeSchoolLogo,
+  saveSchoolLogoFromFile,
+  SCHOOL_LOGOS_UPDATED_EVENT,
+} from '../utils/schoolLogos';
 import { addCustomCourseLocal } from '../utils/storage';
+import { SchoolLogoBadge } from './SchoolLogoBadge';
 
 interface CreateSessionDialogProps {
   customCourses: CustomCourse[];
@@ -93,6 +100,35 @@ export const CreateSessionDialog: React.FC<CreateSessionDialogProps> = ({
   const [universityId, setUniversityId] = useState(DEFAULT_UNIVERSITY_ID);
   const [customUniversityName, setCustomUniversityName] = useState('');
   const selectedUni = useMemo(() => getUniversityById(universityId), [universityId]);
+  const effectiveUniId = universityId === 'custom' ? 'custom' : selectedUni.id;
+  const effectiveUniName =
+    universityId === 'custom'
+      ? customUniversityName.trim() || 'Custom University'
+      : selectedUni.name;
+
+  const [, setLogoRev] = useState(0);
+  const [logoMessage, setLogoMessage] = useState<string | null>(null);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const handler = () => setLogoRev((r) => r + 1);
+    window.addEventListener(SCHOOL_LOGOS_UPDATED_EVENT, handler);
+    return () => window.removeEventListener(SCHOOL_LOGOS_UPDATED_EVENT, handler);
+  }, []);
+
+  const hasCustomLogo = hasCustomSchoolLogo(effectiveUniId, effectiveUniName);
+
+  const handleUploadLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      await saveSchoolLogoFromFile(file, effectiveUniId, effectiveUniName);
+      setLogoMessage(`Logo saved for ${effectiveUniName}`);
+    } catch {
+      setLogoMessage('Could not load selected image file.');
+    }
+  };
 
   const allDepartments = useMemo(() => {
     return universityId === 'custom'
@@ -323,16 +359,15 @@ export const CreateSessionDialog: React.FC<CreateSessionDialogProps> = ({
     onCreate(newSession);
   };
 
-  const uniLogoHtml = buildUniversityCrestSvg(selectedUni, 42);
-
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-xl max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div
-              className="shrink-0"
-              dangerouslySetInnerHTML={{ __html: uniLogoHtml }}
+            <SchoolLogoBadge
+              universityId={effectiveUniId}
+              universityName={effectiveUniName}
+              size={42}
             />
             <div>
               <h2 className="text-lg font-bold text-slate-900">
@@ -379,6 +414,60 @@ export const CreateSessionDialog: React.FC<CreateSessionDialogProps> = ({
                   className="mt-2 w-full px-3 py-2 text-sm rounded-xl border border-slate-300 bg-white"
                 />
               )}
+
+              {/* Persistent School Logo Upload */}
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl bg-white border border-slate-200 p-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <SchoolLogoBadge
+                    universityId={effectiveUniId}
+                    universityName={effectiveUniName}
+                    size={36}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-800 truncate">
+                      {hasCustomLogo
+                        ? 'Custom School Logo Saved'
+                        : 'School Logo (Optional)'}
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate">
+                      {logoMessage ||
+                        (hasCustomLogo
+                          ? 'Saved locally — auto-loaded for this school'
+                          : 'Upload once and reuse automatically for this school')}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <input
+                    ref={logoInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => void handleUploadLogo(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => logoInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E0F2FE] hover:bg-sky-200/70 text-[#0369A1] text-xs font-semibold cursor-pointer"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5" />
+                    <span>{hasCustomLogo ? 'Change Logo' : 'Upload Logo'}</span>
+                  </button>
+                  {hasCustomLogo && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        removeSchoolLogo(effectiveUniId, effectiveUniName);
+                        setLogoMessage('Reset to default crest.');
+                      }}
+                      title="Reset logo"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
 
             {/* 2. Ask How Many Different Courses */}

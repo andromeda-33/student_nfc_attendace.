@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import {
   BadgeCheck,
   CheckCircle2,
@@ -9,17 +9,14 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import {
-  buildUniversityCrestSvg,
-  DEFAULT_UNIVERSITY_ID,
-  getUniversityById,
-} from '../data/kenyanUniversities';
+import { DEFAULT_UNIVERSITY_ID } from '../data/kenyanUniversities';
 import {
   AttendanceRecord,
   AttendanceSession,
   isMultiSession,
   SESSION_TYPE_META,
 } from '../types/tapattend';
+import { SchoolLogoBadge } from './SchoolLogoBadge';
 
 interface HomeScreenProps {
   sessions: AttendanceSession[];
@@ -42,20 +39,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenCardInspector,
   onDeleteSession,
 }) => {
-  const defaultCrestSvg = useMemo(
-    () => buildUniversityCrestSvg(getUniversityById(DEFAULT_UNIVERSITY_ID), 40),
-    []
-  );
-
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] pb-24">
       <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div
-              className="w-10 h-10 flex items-center justify-center shrink-0"
-              dangerouslySetInnerHTML={{ __html: defaultCrestSvg }}
-            />
+            <SchoolLogoBadge universityId={DEFAULT_UNIVERSITY_ID} size={40} />
             <div className="min-w-0">
               <h1 className="text-base sm:text-lg font-bold tracking-tight text-[#0F172A] leading-tight truncate">
                 TapAttend NFC
@@ -151,10 +140,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 (r) => r.sessionId === session.id
               );
               const multi = isMultiSession(session);
-              const crestSvg = buildUniversityCrestSvg(
-                getUniversityById(session.universityId),
-                32
-              );
 
               return (
                 <div
@@ -165,9 +150,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <div>
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <div
-                          className="shrink-0"
-                          dangerouslySetInnerHTML={{ __html: crestSvg }}
+                        <SchoolLogoBadge
+                          universityId={session.universityId}
+                          universityName={session.universityName}
+                          size={32}
                         />
                         <span
                           className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold"

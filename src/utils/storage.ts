@@ -653,17 +653,56 @@ export function computeSemesterMatrix(
   session: AttendanceSession,
   filterCourse?: string
 ): StudentMatrixRow[] {
-  const allStudents = getStudents().filter((s) => {
+  const records = getRecordsForSession(session.id);
+
+  const courseAllowed = (courseName: string): boolean => {
     if (filterCourse) {
-      return isCourseMatch(filterCourse, s.courseName);
+      return isCourseMatch(filterCourse, courseName);
     }
     if (session.allowedCourses.length > 0) {
-      return session.allowedCourses.some((c) => isCourseMatch(c, s.courseName));
+      return session.allowedCourses.some((c) => isCourseMatch(c, courseName));
     }
     return true;
-  });
+  };
 
-  const records = getRecordsForSession(session.id);
+  const mergedByReg = new Map<string, Student>();
+
+  getStudents()
+    .filter((s) => courseAllowed(s.courseName))
+    .forEach((s) => {
+      const regKey = s.regNumber.trim().toUpperCase();
+      if (regKey && !mergedByReg.has(regKey)) {
+        mergedByReg.set(regKey, s);
+      }
+    });
+
+  records
+    .filter((r) => courseAllowed(r.studentCourse || ''))
+    .forEach((r) => {
+      const regKey = r.regNumber.trim().toUpperCase();
+      if (regKey && !mergedByReg.has(regKey)) {
+        mergedByReg.set(regKey, {
+          id: `rec-${r.id}`,
+          cardUid: normalizeUid(r.studentCardUid),
+          regNumber: regKey,
+          fullName: r.studentName,
+          universityId: session.universityId,
+          universityName: session.universityName,
+          department: r.studentDepartment || session.department,
+          courseCode: session.courseCode,
+          courseName:
+            r.studentCourse ||
+            filterCourse ||
+            session.allowedCourses[0] ||
+            'General Programme',
+          updatedAt: r.timestamp,
+        });
+      }
+    });
+
+  const allStudents = Array.from(mergedByReg.values()).sort((a, b) =>
+    a.regNumber.localeCompare(b.regNumber)
+  );
   const totalSessions = getTotalSessionsCount(session);
 
   const sessionsWithAttendance = new Set(

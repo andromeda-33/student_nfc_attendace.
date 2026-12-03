@@ -30,7 +30,6 @@ import {
   playSuccessChime,
   playUnrecognizedSound,
 } from './utils/audio';
-import { exportSemesterMatrixCsv } from './utils/exporter';
 import { HomeScreen } from './components/HomeScreen';
 import { CreateSessionDialog } from './components/CreateSessionDialog';
 import { LiveScanScreen } from './components/LiveScanScreen';
@@ -285,6 +284,9 @@ export default function App() {
               r.sessionId === activeSession.id &&
               (!isMultiSession(activeSession) || r.weekNumber === activeWeek)
           )}
+          allSessionRecords={records.filter(
+            (r) => r.sessionId === activeSession.id
+          )}
           students={students}
           customCourses={customCourses}
           selectedWeek={activeWeek}
@@ -294,6 +296,7 @@ export default function App() {
           onWeekChanged={setActiveWeek}
           onBack={() => setScreen('HOME')}
           onOpenMatrix={() => setScreen('SEMESTER_MATRIX')}
+          onNotify={showToast}
           onManualCheckIn={(student) => {
             void (async () => {
               const weekNum = isMultiSession(activeSession) ? activeWeek : null;
@@ -359,8 +362,11 @@ export default function App() {
       {screen === 'SEMESTER_MATRIX' && activeSession && (
         <SemesterMatrixScreen
           session={activeSession}
+          allSessionRecords={records.filter(
+            (r) => r.sessionId === activeSession.id
+          )}
           onBack={() => setScreen('LIVE_SCAN')}
-          onExportCsv={() => exportSemesterMatrixCsv(activeSession)}
+          onNotify={showToast}
           onAddSessionColumn={(colName) => {
             addSessionColumn(activeSession.id, colName);
             refreshData();

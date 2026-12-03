@@ -2,7 +2,7 @@ name: Build TapAttend NFC APK
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches-ignore: [ "gh-pages" ]
   pull_request:
     branches: [ "main", "master" ]
   workflow_dispatch:
@@ -38,22 +38,37 @@ jobs:
         "$BUILD_TOOLS_DIR/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
         "$BUILD_TOOLS_DIR/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 15
 
-    - name: Prepare Direct APK File
-      run: cp app/build/outputs/apk/debug/app-debug.apk TapAttend-NFC-v1.1.1.apk
+    - name: Prepare Direct Standalone APK File
+      run: cp app/build/outputs/apk/debug/app-debug.apk TapAttend-NFC-v1.2.0.apk
 
-    - name: Upload APK Artifact
+    - name: Upload PR Build Artifact (Pull Requests Only)
+      if: github.event_name == 'pull_request'
       uses: actions/upload-artifact@v4
       with:
-        name: TapAttend-NFC-debug.apk
-        path: app/build/outputs/apk/debug/app-debug.apk
+        name: TapAttend-NFC-v1.2.0-pr
+        path: TapAttend-NFC-v1.2.0.apk
 
     - name: Publish Standalone APK to GitHub Releases
-      if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+      if: github.event_name != 'pull_request'
       uses: softprops/action-gh-release@v2
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       with:
-        tag_name: v1.1.1-${{ github.run_number }}
-        name: TapAttend NFC v1.1.1 (Build #${{ github.run_number }})
+        tag_name: v1.2.0-${{ github.run_number }}
+        name: TapAttend NFC v1.2.0 (Build #${{ github.run_number }})
+        make_latest: true
         body: |
           Direct standalone Android APK installable with one tap (no ZIP extraction needed).
-          Includes Local NFC Card Inspector (NDEF, MIFARE Classic, MIFARE Ultralight, IsoDep) and Cloud Roster Sync.
-        files: TapAttend-NFC-v1.1.1.apk
+          Includes permanent School Logo upload per school, direct saving to Downloads/TapAttend, consolidated single-sheet multi-week matrix (Present/Absent), and Local NFC Card Inspector.
+        files: TapAttend-NFC-v1.2.0.apk
+
+    - name: Output Direct APK Download Link
+      if: github.event_name != 'pull_request'
+      run: |
+        {
+          echo "## Standalone APK Release Published"
+          echo ""
+          echo 'Download the direct `.apk` file (no ZIP extraction required):'
+          echo "- **Direct APK:** https://github.com/${{ github.repository }}/releases/download/v1.2.0-${{ github.run_number }}/TapAttend-NFC-v1.2.0.apk"
+          echo "- **Latest Release Page:** https://github.com/${{ github.repository }}/releases/latest"
+        } >> "$GITHUB_STEP_SUMMARY"

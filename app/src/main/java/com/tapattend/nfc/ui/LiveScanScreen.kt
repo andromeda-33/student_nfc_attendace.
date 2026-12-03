@@ -1,5 +1,8 @@
 package com.tapattend.nfc.ui
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -68,15 +72,39 @@ fun LiveScanScreen(
         customValues: Map<String, String>
     ) -> Unit
 ) {
+    val context = LocalContext.current
     var showManualDialog by remember { mutableStateOf(false) }
     val totalSessions = session.getTotalSessionsCount()
+    val logoRev = SchoolLogoStore.logoRevision
+    val hasCustomLogo = remember(session.universityId, session.universityName, logoRev) {
+        SchoolLogoStore.hasCustomLogo(context, session.universityId, session.universityName)
+    }
+    val logoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            val ok = SchoolLogoStore.saveLogoFromUri(context, uri, session.universityId, session.universityName)
+            Toast.makeText(
+                context,
+                if (ok) "School logo saved for ${session.universityName}" else "Could not load selected image",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        UniversityCrestBadge(universityId = session.universityId, size = 32.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable { logoPickerLauncher.launch("image/*") }
+                    ) {
+                        UniversityCrestBadge(
+                            universityId = session.universityId,
+                            size = 32.dp,
+                            universityName = session.universityName
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(session.courseCode, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -101,7 +129,7 @@ fun LiveScanScreen(
                         }
                     }
                     IconButton(onClick = onExport) {
-                        Icon(Icons.Default.Share, contentDescription = "Export Sheet")
+                        Icon(Icons.Default.FileDownload, contentDescription = "Download Sheet")
                     }
                 }
             )
@@ -122,13 +150,39 @@ fun LiveScanScreen(
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
                 ) {
-                    Text(
-                        text = "Eligible (${session.allowedCourses.size}): ${session.allowedCourses.joinToString(", ")}",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color(0xFF0369A1),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Eligible (${session.allowedCourses.size}): ${session.allowedCourses.joinToString(", ")}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF0369A1),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        TextButton(
+                            onClick = { logoPickerLauncher.launch("image/*") },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.height(26.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.AddPhotoAlternate,
+                                contentDescription = null,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                if (hasCustomLogo) "Change Logo" else "Add Logo",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
 

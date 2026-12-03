@@ -2,5 +2,6 @@
 <paths>
     <external-files-path name="attendance_exports" path="exports/" />
     <cache-path name="cache_exports" path="exports/" />
+    <external-path name="downloads_public" path="Download/" />
 </paths>
 

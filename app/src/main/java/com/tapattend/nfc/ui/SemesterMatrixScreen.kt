@@ -51,14 +51,22 @@ fun SemesterMatrixScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text("${session.courseCode} - Attendance Matrix", fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text(
-                            "${session.universityName} • $totalSessions Sessions",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        UniversityCrestBadge(
+                            universityId = session.universityId,
+                            size = 30.dp,
+                            universityName = session.universityName
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text("${session.courseCode} - Attendance Matrix", fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(
+                                "${session.universityName} • $totalSessions Sessions",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
                     }
                 },
                 navigationIcon = {
@@ -71,7 +79,7 @@ fun SemesterMatrixScreen(
                         Icon(Icons.Default.Add, contentDescription = "Add Column")
                     }
                     IconButton(onClick = onExportCsv) {
-                        Icon(Icons.Default.FileDownload, contentDescription = "Export Single-Course Matrix CSV")
+                        Icon(Icons.Default.FileDownload, contentDescription = "Download Attendance Sheet")
                     }
                 }
             )

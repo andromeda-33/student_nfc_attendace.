@@ -1,5 +1,8 @@
 package com.tapattend.nfc.ui
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,12 +44,32 @@ fun CreateSessionDialog(
     onDismiss: () -> Unit,
     onCreate: (AttendanceSession) -> Unit
 ) {
+    val context = LocalContext.current
     val defaultUni = KenyanUniversities.getById(KenyanUniversities.DEFAULT_UNIVERSITY_ID)
 
     var selectedUniId by remember { mutableStateOf(defaultUni.id) }
     var useCustomUni by remember { mutableStateOf(false) }
     var customUniName by remember { mutableStateOf("") }
     val selectedUni = remember(selectedUniId) { KenyanUniversities.getById(selectedUniId) }
+
+    val effectiveUniId = if (useCustomUni) "custom" else selectedUni.id
+    val effectiveUniName = if (useCustomUni && customUniName.isNotBlank()) customUniName.trim() else selectedUni.name
+    val logoRev = SchoolLogoStore.logoRevision
+    val hasCustomLogo = remember(effectiveUniId, effectiveUniName, logoRev) {
+        SchoolLogoStore.hasCustomLogo(context, effectiveUniId, effectiveUniName)
+    }
+    val logoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            val saved = SchoolLogoStore.saveLogoFromUri(context, uri, effectiveUniId, effectiveUniName)
+            Toast.makeText(
+                context,
+                if (saved) "Logo saved for $effectiveUniName!" else "Could not read selected image.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     val allDepts = remember(selectedUniId, customCourses, useCustomUni) {
         if (useCustomUni) {
@@ -119,21 +143,11 @@ fun CreateSessionDialog(
                     .verticalScroll(rememberScrollState())
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    val primaryColor = Color((0xFF000000L or (selectedUni.primaryColorHex and 0xFFFFFFL)))
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(primaryColor),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            selectedUni.shortName.take(5).uppercase(),
-                            color = Color.White,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 10.sp
-                        )
-                    }
+                    UniversityCrestBadge(
+                        universityId = effectiveUniId,
+                        size = 42.dp,
+                        universityName = effectiveUniName
+                    )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
@@ -206,6 +220,79 @@ fun CreateSessionDialog(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            UniversityCrestBadge(
+                                universityId = effectiveUniId,
+                                size = 38.dp,
+                                universityName = effectiveUniName
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    if (hasCustomLogo) "Custom School Logo Saved" else "School Logo (Optional)",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    if (hasCustomLogo) {
+                                        "Saved permanently for this school"
+                                    } else {
+                                        "Upload once — remembered for this school"
+                                    },
+                                    fontSize = 10.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            FilledTonalButton(
+                                onClick = { logoPickerLauncher.launch("image/*") },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.AddPhotoAlternate,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(if (hasCustomLogo) "Change" else "Upload", fontSize = 11.sp)
+                            }
+                            if (hasCustomLogo) {
+                                IconButton(
+                                    onClick = {
+                                        SchoolLogoStore.removeLogo(context, effectiveUniId, effectiveUniName)
+                                        Toast.makeText(context, "Logo reset to default crest", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.DeleteOutline,
+                                        contentDescription = "Remove Logo",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
